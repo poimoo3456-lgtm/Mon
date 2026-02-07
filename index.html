@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>ระบบเช็กชื่อ QR โรงเรียน</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+body{font-family:sans-serif;background:#f5f5f5;padding:20px}
+.box{background:#fff;padding:15px;margin-bottom:20px;border-radius:8px}
+input,select,button{width:100%;padding:8px;margin:5px 0}
+button{cursor:pointer}
+.msg{color:green}
+.err{color:red}
+pre{background:#eee;padding:10px}
+</style>
+</head>
+<body>
+
+<h2>ระบบเช็กชื่อเข้าเรียนด้วย QR</h2>
+
+<!-- LOGIN -->
+<div id="login" class="box">
+  <h3>เข้าสู่ระบบ</h3>
+  <select id="role">
+    <option value="student">นักเรียน</option>
+    <option value="teacher">ครู</option>
+    <option value="admin">หลังบ้าน</option>
+  </select>
+  <input id="loginCode" placeholder="รหัสเข้าใช้งาน">
+  <button onclick="login()">เข้าใช้งาน</button>
+  <div id="loginMsg"></div>
+</div>
+
+<!-- ADMIN -->
+<div id="admin" class="box" style="display:none">
+  <h3>ระบบหลังบ้าน</h3>
+
+  <select id="addType">
+    <option value="students">นักเรียน</option>
+    <option value="teachers">ครู</option>
+    <option value="subjects">วิชา</option>
+  </select>
+
+  <input id="name" placeholder="ชื่อ">
+  <input id="code" placeholder="รหัส (ครู/นักเรียน)">
+  <input id="class" placeholder="ชั้น (นักเรียน)">
+  <input id="room" placeholder="ห้อง (นักเรียน)">
+
+  <button onclick="addData()">เพิ่มข้อมูล</button>
+  <div id="adminMsg"></div>
+</div>
+
+<!-- TEACHER -->
+<div id="teacher" class="box" style="display:none">
+  <h3>ระบบครู</h3>
+
+  <input id="teacherCode" placeholder="รหัสครู">
+
+  <select id="subject">
+    <option value="math">คณิตศาสตร์</option>
+    <option value="thai">ภาษาไทย</option>
+  </select>
+
+  <button onclick="createQR('มา')">สร้าง QR (มา)</button>
+  <button onclick="openLate()">เปิดสาย</button>
+  <button onclick="createQR('สาย')">สร้าง QR (สาย)</button>
+
+  <pre id="qrResult"></pre>
+  <div id="teacherMsg"></div>
+</div>
+
+<!-- STUDENT -->
+<div id="student" class="box" style="display:none">
+  <h3>นักเรียนเช็กชื่อ</h3>
+  <input id="studentCode" placeholder="เลขประจำตัวนักเรียน">
+  <div id="reader" style="width:300px"></div>
+  <div id="studentMsg"></div>
+</div>
+
+<!-- SCRIPT -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import {
+  getFirestore, collection, addDoc, query, where, getDocs
+} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+/* ================= Firebase Config ================= */
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyD19ffZKxxXfWj9sseK66LCCVEWqGNqPPI",
+  authDomain: "appsk-7f523.firebaseapp.com",
+  projectId: "appsk-7f523",
+  storageBucket: "appsk-7f523.firebasestorage.app",
+  messagingSenderId: "543787580025",
+  appId: "1:543787580025:web:10772d30a3fdbf88afb2a8",
+  measurementId: "G-R1T6E95LGJ"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+/* ================= Logic ================= */
+let allowLate = false;
+let scanner;
+
+/* UI */
+function show(id){
+  ["login","admin","teacher","student"].forEach(d=>{
+    document.getElementById(d).style.display="none";
+  });
+  document.getElementById(id).style.display="block";
+}
+
+/* Login */
+window.login = async ()=>{
+  const role = roleSelect.value;
+  const code = loginCode.value;
+
+  if(role==="admin"){
+    if(code==="1669"){
+      show("admin");
+      loginMsg.innerHTML="<span class='msg'>เข้าแอดมินแล้ว</span>";
+    }else loginMsg.innerHTML="<span class='err'>รหัสผิด</span>";
+  }
+
+  if(role==="teacher"){
+    const q=query(collection(db,"teachers"),where("code","==",code));
+    const s=await getDocs(q);
+    if(!s.empty){
+      teacherCode.value=code;
+      show("teacher");
+      loginMsg.innerHTML="<span class='msg'>เข้าระบบครูแล้ว</span>";
+    }else loginMsg.innerHTML="<span class='err'>ไม่พบครู</span>";
+  }
+
+  if(role==="student"){
+    const q=query(collection(db,"students"),where("code","==",code));
+    const s=await getDocs(q);
+    if(!s.empty){
+      studentCode.value=code;
+      show("student");
+      startScan();
+      loginMsg.innerHTML="<span class='msg'>เข้าระบบนักเรียนแล้ว</span>";
+    }else loginMsg.innerHTML="<span class='err'>ไม่พบนักเรียน</span>";
+  }
+};
+
+/* Admin */
+window.addData = async ()=>{
+  await addDoc(collection(db,addType.value),{
+    name:name.value,
+    code:code.value,
+    class:class.value,
+    room:room.value
+  });
+  adminMsg.innerHTML="<span class='msg'>เพิ่มข้อมูลเรียบร้อย</span>";
+};
+
+/* Teacher */
+window.createQR = async(status)=>{
+  if(status==="สาย" && !allowLate){
+    teacherMsg.innerHTML="<span class='err'>ยังไม่เปิดสาย</span>";
+    return;
+  }
+  const ref = await addDoc(collection(db,"qr_sessions"),{
+    teacher:teacherCode.value,
+    subject:subject.value,
+    status:status,
+    expire:Date.now()+300000
+  });
+  qrResult.innerText="QR SESSION ID:\n"+ref.id;
+  teacherMsg.innerHTML="<span class='msg'>สร้าง QR แล้ว</span>";
+};
+
+window.openLate=()=>{
+  allowLate=true;
+  teacherMsg.innerHTML="<span class='msg'>เปิดระบบสายแล้ว</span>";
+};
+
+/* Student */
+function startScan(){
+  scanner=new Html5Qrcode("reader");
+  scanner.start({facingMode:"environment"},{fps:10,qrbox:250},
+    async(id)=>{
+      await addDoc(collection(db,"attendance"),{
+        student:studentCode.value,
+        session:id,
+        time:new Date()
+      });
+      studentMsg.innerHTML="<span class='msg'>เช็กชื่อสำเร็จ</span>";
+      scanner.stop();
+    }
+  );
+}
+</script>
+
+</body>
+</html>
